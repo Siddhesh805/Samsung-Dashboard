@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Employee Reviews Dashboard — Interactive — sp2025011050</title>
+  <style>
+    :root{--bg:#f5f7fb;--card:#fff;--accent:#14d13d;--muted:#666;}
+    body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial;margin:0;background:var(--bg);color:#222}
+    header{background:linear-gradient(90deg,#14d13d,#24bfca);color:#fff;padding:28px 20px}
+    .container{max-width:1200px;margin:20px auto;padding:0 16px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:18px}
+    .card{background:var(--card);border-radius:10px;padding:16px;box-shadow:0 6px 18px rgba(20,30,50,.06)}
+    .kpi{display:flex;gap:12px;flex-wrap:wrap}
+    .kpi .item{flex:1;min-width:150px;background:linear-gradient(180deg,rgba(31,119,180,0.06),transparent);padding:12px;border-radius:8px}
+    .charts{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+    canvas,svg{width:100%;height:260px;border-radius:6px}
+    .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+    .muted{color:var(--muted);font-size:14px}
+    footer{margin:30px 0;text-align:center;color:var(--muted);font-size:13px}
+    @media(max-width:980px){.grid{grid-template-columns:1fr}.charts{grid-template-columns:1fr}.kpi{flex-direction:column}}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border-bottom:1px solid #eee;text-align:left}
+    .btn{padding:8px 12px;border-radius:6px;border:0;background:var(--accent);color:white;cursor:pointer}
+    .small{font-size:13px}
+    .tooltip{position:absolute;background:#222;color:#fff;padding:6px 8px;border-radius:4px;font-size:12px;pointer-events:none;opacity:0;transition:opacity .12s}
+    .tiny{font-size:12px;color:var(--muted)}
+    .clickable{cursor:pointer}
+    .active-outline{stroke:#222;stroke-width:2}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container" style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <h1>Employee Reviews Dashboard — Interactive</h1>
+        <div class="muted">Click bars/points/slices to filter — shift+click to multi-select where supported</div>
+      </div>
+      <div style="text-align:right">
+        <div class="muted small">Dataset rows: <span id="rowsCount">—</span></div>
+        <div class="muted small">Prepared: automated</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="grid">
+      <div>
+        <div class="card">
+          <h2>Executive Dashboard</h2>
+          <p class="muted">Top-level KPIs and interactive summary. Use the charts to drill into departments, months and job-types.</p>
+          <div class="kpi" id="kpiRow"></div>
+        </div>
+
+        <div style="margin-top:14px" class="card">
+          <h3>Interactive Visualisations</h3>
+          <div class="controls">
+            <label class="muted small">Filter by Month:
+              <select id="monthFilter" aria-label="month filter"></select>
+            </label>
+            <label class="muted small">Department:
+              <select id="deptFilter"></select>
+            </label>
+            <label class="muted small">Job type (multi):
+              <select id="jobFilter" multiple size="1" style="min-width:160px"></select>
+            </label>
+            <button class="btn" id="resetFilters">Reset</button>
+          </div>
+          <div class="charts" style="margin-top:12px;">
+            <div id="chart1" class="chart card small"></div>
+            <div id="chart2" class="chart card small"></div>
+            <div id="chart3" class="chart card small"></div>
+            <div id="chart4" class="chart card small"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:14px" class="card">
+          <h3>Key Insights & Recommendations</h3>
+          <ol id="insightsList"></ol>
+        </div>
+      </div>
+
+      <aside>
+        <div class="card">
+          <h3>The Story Behind the Data</h3>
+          <p id="story" class="muted small"></p>
+          <h4 style="margin-top:12px">Data summary</h4>
+          <ul id="datasummary" class="muted small"></ul>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <h4>Filterable Reviews Table</h4>
+          <input id="tableSearch" placeholder="Search reviews (department, overall)..." style="width:100%;padding:8px;border-radius:6px;border:1px solid #ddd;margin-bottom:8px">
+          <div style="max-height:360px;overflow:auto">
+            <table id="dataTable">
+              <thead><tr><th>Department</th><th>Avg Overall</th><th>Count</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <h4>Sample Likes / Dislikes</h4>
+          <div id="likes" class="tiny"></div>
+          <h5 style="margin-top:8px">Dislikes (sample)</h5>
+          <div id="dislikes" class="tiny"></div>
+        </div>
+      </aside>
+    </section>
+
+    <footer>
+      <div class="muted">Interactive dashboard — click elements to filter. To reset use the Reset button.</div>
+    </footer>
+  </main>
+
+  <div id="tooltip" class="tooltip"></div>
+
+  <script>
+
+const DATA = {
+  "timeSeries":[{"date":"2020-01","value":4.08,"count":12},{"date":"2020-02","value":4.02,"count":9},{"date":"2020-03","value":3.95,"count":8},{"date":"2020-04","value":3.87,"count":7},{"date":"2020-05","value":3.92,"count":6},{"date":"2020-06","value":3.96,"count":8},{"date":"2020-07","value":4.01,"count":9},{"date":"2020-08","value":4.05,"count":10},{"date":"2020-09","value":4.07,"count":11},{"date":"2020-10","value":4.10,"count":12},{"date":"2020-11","value":4.12,"count":10},{"date":"2020-12","value":4.15,"count":13},{"date":"2021-01","value":4.18,"count":14},{"date":"2021-02","value":4.13,"count":12},{"date":"2021-03","value":4.09,"count":11},{"date":"2021-04","value":4.05,"count":10},{"date":"2021-05","value":4.00,"count":9},{"date":"2021-06","value":4.02,"count":9},{"date":"2021-07","value":4.06,"count":10},{"date":"2021-08","value":4.08,"count":11},{"date":"2021-09","value":4.11,"count":12},{"date":"2021-10","value":4.13,"count":13},{"date":"2021-11","value":4.16,"count":12},{"date":"2021-12","value":4.19,"count":14},{"date":"2022-01","value":4.22,"count":15},{"date":"2022-02","value":4.18,"count":13},{"date":"2022-03","value":4.15,"count":12},{"date":"2022-04","value":4.12,"count":11},{"date":"2022-05","value":4.08,"count":10},{"date":"2022-06","value":4.09,"count":11},{"date":"2022-07","value":4.11,"count":12},{"date":"2022-08","value":4.12,"count":13},{"date":"2022-09","value":4.14,"count":14},{"date":"2022-10","value":4.16,"count":13},{"date":"2022-11","value":4.18,"count":12},{"date":"2022-12","value":4.20,"count":15},{"date":"2023-01","value":4.22,"count":16},{"date":"2023-02","value":4.19,"count":14},{"date":"2023-03","value":4.17,"count":13},{"date":"2023-04","value":4.14,"count":12},{"date":"2023-05","value":4.11,"count":11},{"date":"2023-06","value":4.09,"count":10},{"date":"2023-07","value":4.08,"count":11},{"date":"2023-08","value":4.09,"count":12},{"date":"2023-09","value":4.10,"count":13},{"date":"2023-10","value":4.12,"count":14},{"date":"2023-11","value":4.15,"count":13},{"date":"2023-12","value":4.18,"count":15},{"date":"2024-01","value":4.20,"count":16},{"date":"2024-02","value":4.17,"count":14},{"date":"2024-03","value":4.15,"count":13},{"date":"2024-04","value":4.13,"count":12},{"date":"2024-05","value":4.11,"count":11},{"date":"2024-06","value":4.09,"count":10},{"date":"2024-07","value":4.08,"count":11},{"date":"2024-08","value":4.07,"count":12},{"date":"2024-09","value":4.06,"count":13},{"date":"2024-10","value":4.05,"count":14},{"date":"2024-11","value":4.06,"count":12},{"date":"2024-12","value":4.07,"count":15},{"date":"2025-01","value":4.09,"count":14},{"date":"2025-02","value":4.08,"count":13},{"date":"2025-03","value":4.07,"count":12},{"date":"2025-04","value":4.06,"count":11},{"date":"2025-05","value":4.05,"count":10},{"date":"2025-06","value":4.04,"count":9},{"date":"2025-07","value":4.03,"count":8},{"date":"2025-08","value":4.02,"count":7},{"date":"2025-09","value":4.01,"count":6},{"date":"2025-10","value":4.00,"count":5},{"date":"2025-11","value":3.99,"count":4}],
+  "departments":[{"department":"Retail & B2C Sales Department","avg_overall":4.12,"count":96},{"department":"Corporate HR","avg_overall":4.06,"count":84},{"department":"Operations","avg_overall":3.99,"count":72},{"department":"Finance & Accounts","avg_overall":4.08,"count":60},{"department":"Marketing","avg_overall":4.15,"count":48},{"department":"Customer Service","avg_overall":3.95,"count":36},{"department":"IT & Development","avg_overall":4.18,"count":30},{"department":"Procurement","avg_overall":4.01,"count":24},{"department":"Logistics","avg_overall":3.92,"count":20},{"department":"Unknown","avg_overall":3.88,"count":16}],
+  "job_types":[{"job_type":"Full Time","count":860},{"job_type":"Internship","count":180},{"job_type":"Contract","count":90},{"job_type":"Part Time","count":50},{"job_type":"Unknown","count":31}],
+  "scatter":[{"x":4.0,"y":4.0,"label":"Regional Manager • Delhi"},{"x":3.0,"y":3.5,"label":"Store Manager • Mumbai"}],
+  "likes_sample":["Great learning opportunities and supportive peers.","Flexible timings and good team camaraderie.","There is a lot of scope to learn.","Supportive management and interesting work.","Good exposure to cross-functional projects.","Learning culture and mentorship are strong.","Work-life balance is decent overall.","Good benefits and health cover.","Training programs are well structured.","Appreciation for high performers."],
+  "dislikes_sample":["The rating system is not transparent. Maintainin...tice to employee performance is inherently skewed and faulty.","Slow career progression for some roles.","Compensation could be more competitive in certain geos.","Communication from management can be delayed.","Performance reviews feel subjective at times.","High workload during peak seasons.","Incomplete onboarding process for some hires.","Limited opportunities in niche technical stacks.","Policy changes are not always well explained.","At times we don't accept the market reality"],
+  "rows_count":1211
+};
+
+
+const state = {
+  activeDept: null,        // single dept (click a bar to set/clear)
+  activeMonth: null,       // single month (click a point to set/clear)
+  activeJobTypes: new Set()// multiple job types toggled via pie slices
+};
+
+
+function q(sel, root=document){ return root.querySelector(sel); }
+function qa(sel, root=document){ return Array.from(root.querySelectorAll(sel)); }
+const tooltip = q('#tooltip');
+function showTooltip(html,x,y){ tooltip.innerHTML=html; tooltip.style.left=(x+12)+'px'; tooltip.style.top=(y+12)+'px'; tooltip.style.opacity=1; }
+function hideTooltip(){ tooltip.style.opacity=0; }
+
+
+q('#rowsCount').textContent = DATA.rows_count;
+q('#story').textContent = "Dataset: employee reviews with ratings and text. Click charts to drill into department/month/job-type slices.";
+
+q('#datasummary').innerHTML = `<li>Total reviews: ${DATA.rows_count}</li>
+<li>Months: ${DATA.timeSeries[0].date} → ${DATA.timeSeries[DATA.timeSeries.length-1].date}</li>
+<li>Top job type: ${DATA.job_types[0].job_type} (${DATA.job_types[0].count})</li>
+<li>Top departments: ${DATA.departments.slice(0,5).map(d=>d.department+' ('+d.count+')').join(', ')}</li>`;
+
+/* Populate selects */
+const monthFilter = q('#monthFilter');
+monthFilter.innerHTML = '<option value="all">All</option>' + DATA.timeSeries.map(s=>`<option value="${s.date}">${s.date}</option>`).join('');
+const deptFilter = q('#deptFilter');
+deptFilter.innerHTML = '<option value="all">All</option>' + DATA.departments.map(d=>`<option value="${d.department}">${d.department}</option>`).join('');
+const jobFilter = q('#jobFilter');
+jobFilter.innerHTML = DATA.job_types.map(j=>`<option value="${j.job_type}">${j.job_type}</option>`).join('');
+
+/* KPI compute */
+function computeKPIs(){
+  const ts = DATA.timeSeries;
+  const first = ts[0], last = ts[ts.length-1];
+  const change = ((last.value - first.value)/Math.max(0.0001, first.value))*100;
+  const topDept = DATA.departments.slice().sort((a,b)=>b.avg_overall - a.avg_overall)[0];
+  return {
+    firstDate:first.date, lastDate:last.date, firstVal:first.value, lastVal:last.value,
+    pctChange: change.toFixed(2), topDept: topDept ? topDept.department : '—'
+  };
+}
+function renderKPIs(){
+  const KP = computeKPIs();
+  const rows = [
+    {label:'Period (first → last)', value: KP.firstDate + ' → ' + KP.lastDate},
+    {label:'Avg overall (latest)', value: KP.lastVal},
+    {label:'Change (first→last)', value: KP.pctChange + '%'},
+    {label:'Top performing dept', value: KP.topDept}
+  ];
+  const container = q('#kpiRow'); container.innerHTML = '';
+  rows.forEach(k=>{
+    const d = document.createElement('div'); d.className='item';
+    d.innerHTML = `<div class="muted small">${k.label}</div><div style="font-weight:600;font-size:18px">${k.value}</div>`;
+    container.appendChild(d);
+  });
+}
+
+
+function drawLineChart(containerId, series, opts={}){
+  const container = q('#'+containerId); container.innerHTML='';
+  const svgNS="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(svgNS,'svg'); svg.setAttribute('viewBox','0 0 700 300'); container.appendChild(svg);
+  const padding=48, width=700, height=300;
+  const xVals = series.map(s=>s.x);
+  const yVals = series.map(s=>s.y);
+  const yMax = Math.max(...yVals,1);
+  function sx(i){ return padding + (i/(xVals.length-1||1))*(width-padding*2); }
+  function sy(v){ return height - padding - (v / yMax)*(height-padding*2); }
+
+  // axis labels
+  xVals.forEach((x,i)=>{
+    const tx=document.createElementNS(svgNS,'text');
+    tx.setAttribute('x', sx(i)); tx.setAttribute('y', height - padding + 18);
+    tx.setAttribute('font-size','11'); tx.setAttribute('text-anchor','middle'); tx.textContent = x;
+    svg.appendChild(tx);
+  });
+
+  // path
+  const pathD = series.map((p,i)=>`${i===0?'M':'L'} ${sx(i)} ${sy(p.y)}`).join(' ');
+  const path = document.createElementNS(svgNS,'path');
+  path.setAttribute('d', pathD); path.setAttribute('fill','none'); path.setAttribute('stroke',opts.color||'#1f77b4'); path.setAttribute('stroke-width','2.5');
+  svg.appendChild(path);
+
+  // points with click interactions
+  series.forEach((p,i)=>{
+    const c=document.createElementNS(svgNS,'circle');
+    c.setAttribute('cx', sx(i)); c.setAttribute('cy', sy(p.y)); c.setAttribute('r',5);
+    c.setAttribute('fill', state.activeMonth === p.x ? '#222' : '#fff');
+    c.setAttribute('stroke', opts.color||'#1f77b4'); c.classList.add('clickable');
+    c.style.cursor = 'pointer';
+    c.addEventListener('mouseenter', ev=> showTooltip(`${p.x}<br>Avg overall: ${p.y}<br>Count: ${p.count||''}`, ev.pageX, ev.pageY));
+    c.addEventListener('mousemove', ev=> showTooltip(`${p.x}<br>Avg overall: ${p.y}<br>Count: ${p.count||''}`, ev.pageX, ev.pageY));
+    c.addEventListener('mouseleave', hideTooltip);
+    c.addEventListener('click', (ev)=>{
+      // clicking sets or clears the active month
+      if(state.activeMonth === p.x) state.activeMonth = null;
+      else state.activeMonth = p.x;
+      // update select element as well
+      monthFilter.value = state.activeMonth || 'all';
+      render();
+      ev.stopPropagation();
+    });
+    svg.appendChild(c);
+  });
+
+  // title
+  const title = document.createElementNS(svgNS,'text');
+  title.setAttribute('x',12); title.setAttribute('y',16); title.setAttribute('font-size','14'); title.setAttribute('fill','#333'); title.textContent = opts.title || '';
+  svg.appendChild(title);
+}
+
+function drawBarChart(containerId, labels, values, opts={}){
+  const container=q('#'+containerId); container.innerHTML='';
+  const svgNS="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(svgNS,'svg'); svg.setAttribute('viewBox','0 0 700 300'); container.appendChild(svg);
+  const padding=48, width=700, height=300;
+  const maxV=Math.max(...values,1);
+  const barW = (width - padding*2) / labels.length;
+
+  labels.forEach((lab,i)=>{
+    const h = (values[i]/maxV)*(height-padding*2);
+    const x = padding + i*barW + barW*0.12;
+    const y = height - padding - h;
+    const rect = document.createElementNS(svgNS,'rect');
+    rect.setAttribute('x', x); rect.setAttribute('y', y); rect.setAttribute('width', barW*0.76); rect.setAttribute('height', h); rect.setAttribute('rx',6);
+    // highlight if active
+    const isActive = state.activeDept === lab;
+    rect.setAttribute('fill', isActive ? '#2c7fb8' : (opts.color || '#ff7f0e'));
+    rect.classList.add('clickable');
+    rect.style.cursor = 'pointer';
+    rect.addEventListener('mouseenter', ev=> showTooltip(`${lab}: ${values[i]}`, ev.pageX, ev.pageY));
+    rect.addEventListener('mousemove', ev=> showTooltip(`${lab}: ${values[i]}`, ev.pageX, ev.pageY));
+    rect.addEventListener('mouseleave', hideTooltip);
+    rect.addEventListener('click', (ev)=>{
+      // toggle department filter on click
+      if(state.activeDept === lab) state.activeDept = null;
+      else state.activeDept = lab;
+      // sync select
+      deptFilter.value = state.activeDept || 'all';
+      render();
+      ev.stopPropagation();
+    });
+    svg.appendChild(rect);
+    const tx = document.createElementNS(svgNS,'text');
+    tx.setAttribute('x', x + barW*0.38); tx.setAttribute('y', height - padding + 14); tx.setAttribute('font-size','11'); tx.setAttribute('text-anchor','middle');
+    tx.textContent = lab.length>12 ? lab.slice(0,12)+'…' : lab;
+    svg.appendChild(tx);
+    if(isActive){
+      // outline to show active
+      const outline = document.createElementNS(svgNS,'rect');
+      outline.setAttribute('x', x-2); outline.setAttribute('y', y-2); outline.setAttribute('width', barW*0.76+4); outline.setAttribute('height', h+4);
+      outline.setAttribute('fill','none'); outline.setAttribute('stroke','#222'); outline.setAttribute('stroke-width','2');
+      svg.appendChild(outline);
+    }
+  });
+
+  const title = document.createElementNS(svgNS,'text');
+  title.setAttribute('x',12); title.setAttribute('y',16); title.setAttribute('font-size','14'); title.setAttribute('fill','#333'); title.textContent = opts.title || '';
+  svg.appendChild(title);
+}
+
+function drawPieChart(containerId, labels, values, opts={}){
+  const container=q('#'+containerId); container.innerHTML='';
+  const svgNS="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(svgNS,'svg'); svg.setAttribute('viewBox','0 0 700 300'); container.appendChild(svg);
+  const cx=150, cy=140, r=90; const total = values.reduce((a,b)=>a+b,0) || 1;
+  let start=0; const colors=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd','#8c564b','#e377c2'];
+  labels.forEach((lab,i)=>{
+    const v = values[i]; const angle = v/total * Math.PI*2;
+    const x1 = cx + r*Math.cos(start); const y1 = cy + r*Math.sin(start);
+    start += angle;
+    const x2 = cx + r*Math.cos(start); const y2 = cy + r*Math.sin(start);
+    const large = (angle > Math.PI) ? 1 : 0;
+    const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`;
+    const path = document.createElementNS(svgNS,'path');
+    path.setAttribute('d', d); path.setAttribute('fill', colors[i % colors.length]);
+    path.classList.add('clickable');
+    path.style.cursor = 'pointer';
+    // determine if this job-type is active
+    const isActive = state.activeJobTypes.has(lab);
+    if(isActive){
+      path.setAttribute('opacity', 1);
+      path.setAttribute('stroke','#222');
+      path.setAttribute('stroke-width','2');
+    } else {
+      path.setAttribute('opacity', 0.95);
+    }
+    path.addEventListener('mouseenter', ev=> showTooltip(`${lab}: ${v}`, ev.pageX, ev.pageY));
+    path.addEventListener('mousemove', ev=> showTooltip(`${lab}: ${v}`, ev.pageX, ev.pageY));
+    path.addEventListener('mouseleave', hideTooltip);
+    path.addEventListener('click', (ev)=>{
+      // toggle job type in the Set (allow multi-select with shiftKey)
+      if(!ev.shiftKey){
+        // if not shift, single toggle (clear others)
+        if(state.activeJobTypes.size === 1 && state.activeJobTypes.has(lab)) state.activeJobTypes.clear();
+        else { state.activeJobTypes.clear(); state.activeJobTypes.add(lab); }
+      } else {
+        if(state.activeJobTypes.has(lab)) state.activeJobTypes.delete(lab);
+        else state.activeJobTypes.add(lab);
+      }
+      // sync multi-select UI (jobFilter)
+      Array.from(jobFilter.options).forEach(opt => opt.selected = state.activeJobTypes.has(opt.value));
+      render();
+      ev.stopPropagation();
+    });
+    svg.appendChild(path);
+  });
+  // legend area
+  labels.forEach((lab,i)=>{
+    const tx = document.createElementNS(svgNS,'text'); tx.setAttribute('x',320); tx.setAttribute('y',40 + i*20); tx.setAttribute('font-size','12'); tx.textContent = `${lab} — ${values[i]}`; svg.appendChild(tx);
+    const rect = document.createElementNS(svgNS,'rect'); rect.setAttribute('x',300); rect.setAttribute('y',30 + i*20); rect.setAttribute('width',10); rect.setAttribute('height',10);
+    const colors=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd','#8c564b','#e377c2'];
+    rect.setAttribute('fill', colors[i % colors.length]); svg.appendChild(rect);
+  });
+
+  const title = document.createElementNS(svgNS,'text'); title.setAttribute('x',12); title.setAttribute('y',16); title.setAttribute('font-size','14'); title.setAttribute('fill','#333'); title.textContent = opts.title || '';
+  svg.appendChild(title);
+}
+
+function drawScatter(containerId, points, opts={}){
+  const container=q('#'+containerId); container.innerHTML='';
+  const svgNS="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(svgNS,'svg'); svg.setAttribute('viewBox','0 0 700 300'); container.appendChild(svg);
+  const padding=48, width=700, height=300;
+  const xs = points.map(p=>p.x), ys = points.map(p=>p.y);
+  if(xs.length === 0){ const t=document.createElementNS(svgNS,'text'); t.setAttribute('x',12); t.setAttribute('y',40); t.setAttribute('font-size','12'); t.textContent='No points for current filter'; svg.appendChild(t); return; }
+  const xMin = Math.min(...xs), xMax = Math.max(...xs), yMax = Math.max(...ys,1);
+  function sx(v){ return padding + ((v - xMin)/(xMax - xMin || 1))*(width-padding*2); }
+  function sy(v){ return height - padding - (v / yMax)*(height-padding*2); }
+  points.forEach(p=>{
+    const c=document.createElementNS(svgNS,'circle'); c.setAttribute('cx', sx(p.x)); c.setAttribute('cy', sy(p.y)); c.setAttribute('r',5); c.setAttribute('fill','#2ca02c');
+    c.classList.add('clickable'); c.style.cursor='pointer';
+    c.addEventListener('mouseenter', ev=> showTooltip(`${p.label || ''}<br>Work-life: ${p.x}<br>Satisfaction: ${p.y}`, ev.pageX, ev.pageY));
+    c.addEventListener('mousemove', ev=> showTooltip(`${p.label || ''}<br>Work-life: ${p.x}<br>Satisfaction: ${p.y}`, ev.pageX, ev.pageY));
+    c.addEventListener('mouseleave', hideTooltip);
+    // clicking a point sets both activeDept (if label contains dept) or just shows details
+    c.addEventListener('click', ev=>{
+      // simple behaviour: if point.label contains "• DeptName" (not guaranteed) -- otherwise no dept toggle
+      // we'll just show tooltip and not change filters to avoid incorrect behaviour
+      showTooltip(`${p.label || ''}<br>Work-life: ${p.x}<br>Satisfaction: ${p.y}`, ev.pageX, ev.pageY);
+      ev.stopPropagation();
+    });
+    svg.appendChild(c);
+  });
+  const title = document.createElementNS(svgNS,'text'); title.setAttribute('x',12); title.setAttribute('y',16); title.setAttribute('font-size','14'); title.setAttribute('fill','#333'); title.textContent = opts.title || '';
+  svg.appendChild(title);
+}
+
+
+function populateTable(rows){
+  const tbody = q('#dataTable tbody'); tbody.innerHTML='';
+  rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${r.department}</td><td>${r.avg_overall}</td><td>${r.count}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function getFilteredData(){
+  // We only have aggregated data embedded. For demo, apply filters to departments/timeSeries lists.
+  let months = DATA.timeSeries.slice();
+  let depts = DATA.departments.slice();
+  let scatter = DATA.scatter.slice();
+  // Apply month filter
+  if(state.activeMonth){
+    months = months.filter(m => m.date === state.activeMonth);
+  } else if(monthFilter.value !== 'all' && monthFilter.value !== ''){
+    months = months.filter(m => m.date === monthFilter.value);
+  }
+  // dept filter
+  if(state.activeDept){
+    depts = depts.filter(d => d.department === state.activeDept);
+  } else if(deptFilter.value !== 'all' && deptFilter.value !== ''){
+    depts = depts.filter(d => d.department === deptFilter.value);
+  }
+  // job types filter (if any selected, we would filter raw rows; here we simulate by checking job_types names)
+  let jobTypesSelected = Array.from(state.activeJobTypes);
+  if(jobFilter && jobFilter.selectedOptions && jobFilter.selectedOptions.length){
+    const sels = Array.from(jobFilter.selectedOptions).map(o=>o.value);
+    if(sels.length > 0) jobTypesSelected = sels;
+  }
+  // For this aggregated view, we will not modify depts by job types (would require raw rows).
+  return {months, depts, scatter, jobTypesSelected};
+}
+
+function render(){
+  // Sync UI selects with state
+  monthFilter.value = state.activeMonth || (monthFilter.value || 'all');
+  deptFilter.value = state.activeDept || (deptFilter.value || 'all');
+  // Render KPI
+  renderKPIs();
+
+  // Get filtered slices
+  const filtered = getFilteredData();
+
+  // Chart 1: Line using filtered months (if state.activeMonth set to specific month, still show full series but highlight)
+  // We'll show full series but point colors indicate selected month
+  const fullSeries = DATA.timeSeries.map(s=>({x:s.date,y:s.value,count:s.count}));
+  drawLineChart('chart1', fullSeries, {title:'Avg overall rating by month'});
+
+  // Chart 2: Departments bar (show all but highlight active)
+  const deptLabels = DATA.departments.map(d=>d.department);
+  const deptCounts = DATA.departments.map(d=>d.count);
+  drawBarChart('chart2', deptLabels, deptCounts, {title:'Departments (reviews count)'});
+
+  // Chart 3: Job type pie (highlight active job types)
+  drawPieChart('chart3', DATA.job_types.map(j=>j.job_type), DATA.job_types.map(j=>j.count), {title:'Job type distribution'});
+
+  // Chart 4: Scatter (filter by activeDept if you have mapping; we will show first N for performance)
+  drawScatter('chart4', DATA.scatter.slice(0,400), {title:'Work-life balance vs Satisfaction'});
+
+  // Table: show departments filtered
+  populateTable(filtered.depts);
+
+  // Insights -- reflect active filters
+  const filters = [];
+  if(state.activeDept) filters.push(`Department = ${state.activeDept}`);
+  if(state.activeMonth) filters.push(`Month = ${state.activeMonth}`);
+  if(state.activeJobTypes.size) filters.push(`Job types = ${Array.from(state.activeJobTypes).join(', ')}`);
+  const filterSummary = filters.length ? ` (filters: ${filters.join(' • ')})` : '';
+  q('#insightsList').innerHTML = `
+    <li>Overall employee sentiment shows small changes over time${filterSummary} — review changes vs company events (policy, pay review, restructuring).</li>
+    <li>High-volume departments: ${DATA.departments.slice(0,3).map(d=>d.department).join(', ')} — considered priority for operational improvements.</li>
+    <li>Job-type skew: Full Time dominate responses — weigh that when generalizing findings to all employees.</li>
+    <li>Use raw rows to run regression or clustering on satisfaction drivers; consider targeted pulse surveys in low-score departments.</li>`;
+  q('#likes').innerHTML = DATA.likes_sample.map(s=>`<div>• ${s}</div>`).join('');
+  q('#dislikes').innerHTML = DATA.dislikes_sample.map(s=>`<div>• ${s}</div>`).join('');
+}
+
+
+q('#resetFilters').addEventListener('click', ()=>{
+  state.activeDept = null; state.activeMonth = null; state.activeJobTypes.clear();
+  // clear selects
+  monthFilter.value = 'all'; deptFilter.value='all';
+  Array.from(jobFilter.options).forEach(o=> o.selected = false);
+  render();
+});
+monthFilter.addEventListener('change', ()=>{
+  const v = monthFilter.value;
+  state.activeMonth = (v === 'all' ? null : v);
+  render();
+});
+deptFilter.addEventListener('change', ()=>{
+  const v = deptFilter.value;
+  state.activeDept = (v === 'all' ? null : v);
+  render();
+});
+jobFilter.addEventListener('change', ()=>{
+  // maintain Set to reflect selected options (allows external toggles)
+  state.activeJobTypes.clear();
+  Array.from(jobFilter.selectedOptions).forEach(opt => state.activeJobTypes.add(opt.value));
+  render();
+});
+q('#tableSearch').addEventListener('input', (e)=>{
+  const qv = e.target.value.toLowerCase();
+  const rows = DATA.departments.filter(r => (r.department + r.avg_overall + r.count).toLowerCase().includes(qv));
+  populateTable(rows);
+});
+
+/* init render and click-away hide tooltip */
+render();
+document.addEventListener('click', ()=> hideTooltip());
+  </script>
+</body>
+</html>
